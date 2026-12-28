@@ -1,51 +1,73 @@
-# ClinTask — Fair Clinical Triage AI
+# ClinTask
 
-A multi-agent clinical AI system built with **Google ADK + Gemini 2.5 Flash** that automates emergency department triage while actively detecting and flagging bias in automated medical decisions.
+A small multi-agent assistant for a clinical team, built with Google's Agent Development Kit (ADK) and Gemini. You talk to it in plain language. It scores an adult patient's vital signs with NEWS2, and it keeps the team's tasks, appointments and notes.
 
-**Built for Google Solution Challenge 2026 — Unbiased AI Decision Track**
+First built for the Google Gen AI Academy APAC and extended for the Google Solution Challenge 2026.
 
-## The Problem
+> A student project, not a medical device. It hasn't been tested with patients, and a clinician makes every decision.
 
-AI systems making triage decisions in emergency departments are often opaque, biased, and unaccountable — putting vulnerable patients at risk of unfair or delayed care.
+## How it works
 
-## The Solution
+| Agent | What it does | Tool |
+|---|---|---|
+| Coordinator | Reads the request and passes it to the right agent | none |
+| Triage | Pulls vital signs out of a note and gets a NEWS2 score | `tools/triage_tool.py` |
+| Tasks | Creates, lists, updates and deletes tasks | `tools/task_tool.py` |
+| Schedule | Creates, lists and deletes appointments | `tools/schedule_tool.py` |
+| Notes | Creates, reads, lists and deletes notes | `tools/notes_tool.py` |
 
-ClinTask orchestrates four specialized AI agents — Intake, Triage Scorer, Bias Auditor, and Discharge Planner — each powered by Gemini 2.5 Flash via Google ADK. It takes raw clinical notes as input and produces evidence-based NEWS2 severity scores, care recommendations, and a real-time bias audit on every decision.
+Gemini reads the note and picks the tool. It never does the arithmetic: the score, the risk level and the response come from ordinary Python code that can be tested.
 
-## Architecture
+## How triage is kept safe
 
-| Agent | Role |
-|---|---|
-| Coordinator | Routes requests to specialized sub-agents |
-| Intake Agent | Extracts vitals, demographics, chief complaint |
-| Triage Scorer | Computes NEWS2 score, assigns severity level |
-| Bias Auditor | Flags demographic anomalies, outputs FAIR or REVIEW REQUIRED |
-| Discharge Planner | Recommends care pathway and logs reasoning chain |
+NEWS2 is the Royal College of Physicians' early warning score. The thresholds here follow its [2017 report](https://www.rcp.ac.uk/media/a4ibkkbf/news2-final-report_0_0.pdf) and its [trigger chart](https://www.rcp.ac.uk/media/2acdezkd/news2-chart-2_news-thresholds-and-triggers_0.pdf).
 
-## Key Features
+- **Missing vital signs stay missing.** They are never filled in with normal values. The result says what still has to be measured, gives the score so far as a minimum, and won't call the risk low.
+- **One very abnormal reading counts.** A heart rate of 140 with everything else normal adds up to only 3, but NEWS2 asks for an urgent review when any single sign scores 3. The risk comes back as low-medium, not low.
+- **Impossible values are sent back.** A temperature of 100.4 is refused with a question about Fahrenheit.
+- **It knows who it isn't for.** Children under 16 and pregnant patients get no score, because NEWS2 isn't validated for them.
+- **Oxygen scale 2** is used only when the note says a clinician set an 88 to 92% target.
+- **Every result is logged** in SQLite with the points for each vital sign. The patient's name is never passed to the tool.
 
-- **NEWS2 Scoring** — clinically validated, bias-resistant severity scoring
-- **Bias Auditor Agent** — flags demographic anomalies in every triage decision
-- **Full Explainability Trail** — every agent logs its reasoning step-by-step
-- **FHIR R4 Compatible** — structured output for hospital EHR integration
-- **Clinical Task Management** — task, schedule, and notes agents for clinical workflow
-- **Cloud Run Deployed** — scalable, serverless on Google Cloud
+Age and gender don't change the score. The tool adds a reminder for two groups that are often under-triaged: people over 75 with a low score, and women with chest symptoms. These are two fixed rules, not a bias test.
 
-## Tech Stack
+## Try the scoring without an API key
 
-- Google ADK and Gemini 2.5 Flash
-- Google Cloud Run
-- FastAPI and SQLite
-- Python 3.12
+```bash
+pip install -r requirements.txt
+python -c "from tools.triage_tool import triage_clinical_note as t; print(t(age=61, gender='male', chief_complaint='breathless', respiratory_rate=24, spo2=93, on_oxygen=False, systolic_bp=105, heart_rate=112))"
+```
 
-## Live Demo
+This patient has no temperature or consciousness level, so the status is `incomplete`. The score so far is 7, which already means a high risk.
 
-https://clintask-agent-218190051037.asia-south1.run.app
+## Run the assistant
 
-## Local Setup
+1. Get a Gemini API key and put it in a `.env` file as `GOOGLE_API_KEY=...`
+2. Run `adk web` in this folder and open the address it prints.
 
-Add your Gemini API key to .env then run: adk web
+To use another Gemini model, set `CLINTASK_MODEL`. The default is `gemini-2.5-flash`.
+
+With Docker:
+
+```bash
+docker build -t clintask .
+docker run -p 8080:8080 -e GOOGLE_API_KEY=your-key clintask
+```
+
+## Tests
+
+```bash
+pip install pytest
+pytest
+```
+
+77 tests cover both sides of every cut-off on the NEWS2 chart, the safety rules above, and the task, schedule and note tools. They don't call Gemini, so how well it reads a messy note hasn't been measured yet.
+
+## Limits
+
+- Data sits in one SQLite file. On Cloud Run that file is lost when the container restarts.
+- There's no login, so don't put real patient data in it.
 
 ## Author
 
-Faleha Qazi — B.Tech CSE Health Informatics, VIT Bhopal University
+Faleha Qazi, B.Tech CSE (Health Informatics), VIT Bhopal University

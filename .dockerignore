@@ -4,3 +4,5 @@ __pycache__
 .env
 README.md
 *.db
+tests
+.pytest_cache

@@ -1,12 +1,13 @@
 """
 SQLite database for structured data storage.
-Tables: tasks, schedules, notes
+Tables: tasks, schedules, notes, triage_log
 """
 
+import json
 import sqlite3
 import os
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "clintask.db")
+DB_PATH = os.getenv("CLINTASK_DB", os.path.join(os.path.dirname(__file__), "clintask.db"))
 
 
 def get_connection():
@@ -55,8 +56,37 @@ def init_db():
         )
     """)
 
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS triage_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            result TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
     conn.commit()
     conn.close()
+
+
+# --- Triage log ---
+def log_triage(result):
+    """Keep the inputs, each part of the score and the outcome. Names are never passed in."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("INSERT INTO triage_log (result) VALUES (?)", (json.dumps(result),))
+    conn.commit()
+    log_id = cur.lastrowid
+    conn.close()
+    return log_id
+
+
+def list_triage_log(limit=20):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM triage_log ORDER BY id DESC LIMIT ?", (int(limit),))
+    rows = [{**dict(r), "result": json.loads(r["result"])} for r in cur.fetchall()]
+    conn.close()
+    return rows
 
 
 # --- Task CRUD ---
